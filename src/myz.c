@@ -491,7 +491,6 @@ void myz_append(char* archive_name, char** list, int length, bool compress)
 
     /*If the last dir_node of the root is not full, continue writing the new 
     entries there*/
-    printf("here\n");
     int avail_entries = root_dir_nodes * DIR_NODE_CAPACITY - 
                                prev_header.num_root_entries;
     int extra_root_dir_nodes = calc_dir_nodes(length - avail_entries);
