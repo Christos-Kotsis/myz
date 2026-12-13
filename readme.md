@@ -1,257 +1,74 @@
-# myz archive
+# myz
 
-## Οργάνωση του archive
+A tar-like archiver for Linux, written in C. It stores files, directories and symbolic links in a single `.myz` file, optionally compressed with gzip, and can append, extract, delete, query and list entries. For each entry it keeps the file metadata (permissions, owner, size, modification time) in an inode-like structure.
 
-Τα βασικά στοιχεία του archive είναι:
+## Build
 
-1) Κεφαλίδα 
---------------
-Στα πρώτα bytes του archive αποθηκεύεται μία δομή σταθερού μεγέθους που μας δίνει 
-βασικές πληροφορίες για το αρχείο, το μέγεθος του, το offset από την αρχή στο οποίο 
-βρίσκονται τα μεταδεδομένα καθώς επίσης και κάποιες πληροφορίες για αυτά.
+```bash
+make
+```
 
-2) Δεδομένα 
---------------
-Μετά από την κεφαλίδα βρίσκονται τα δεδομένα. Ουσιαστικά είναι τα περιεχόμενα όλων 
-των αρχείων που έχουν εισαχθεί στο archive και είτε βρίσκονται στην κανονική τους 
-μορφή είτε σε συμπιεσμένη (όταν κατά την εισαγωγή τους δόθηκε η σημαία <-j>). 
-Επίσης, ως αρχεία χειρίζομαι και τα symbolic links, με την μόνη διαφορά οτι ως 
-δεδομένα των symbolic links κρατάω το target path, το οποίο δεν συμπιέζω σε καμία 
-περίπτωση καθώς θεωρώ οτι δεν έχει ιδιαίτερο νόημα.
+This builds `bin/myz`. It needs `gcc`, and `gzip` for compression. `make clean` removes the build files.
 
-3) Μεταδεδομένα
------------------
-Στο τρίτο και τελευταίο κομμάτι του archive βρίσκονται τα μεταδεδομένα του. Εδώ 
-κρατάμε όλες τις πληροφορίες της λογικής ιεραρχίας και μεταπληροφορίες για τις 
-επιπεδοποιημένες οντότητες συτήματος αρχείου που βρίσκονται στο archive μας.
-Τα μεταδεδομένα αποτελούνται από δύο πίνακες/λίστες:
+## Usage
 
-a) myz_nodes list/array
+```
+myz {-c | -a | -x | -d | -q | -p | -m | -t} [-j] <archive.myz> [files and directories]
+```
 
-Η λίστα αυτή, θα έλεγα οτι προσομοιώνει την αντίστοιχη inode-list του linux. 
-Ουσιαστικά το myz_node είναι το αντίστοιχο inode και σε κάθε myz_node αποθηκεύονται 
-βασικές πληροφορίες για την οντότητα συστήματος αρχείου που εκπροσωπεί. Εκτός 
-από βασικές μεταπληροφορίες για κάθε οντότητα, το myz_node ενός αρχείου κρατάει το
-offset από την αρχή του archive, στο οποίο αρχίζουν τα δεδομένα του αρχείου αυτού 
-(είναι δηλαδή ένας δείκτης στο κομμάτι των δεδομένων). 
-Για τα symbolic links δουλεύουν με τον ίδιο ακριβώς τρόπο. 
-Αυτό που αξίζει να αναφερθεί είναι οτι και τα hard links χειρίζονται με έναν τρόπο
-που μοιάζει αρκετά στο linux. Ολα τα hardlinks έχουν το ίδιο myz_node. 
-Δηλαδή αν εισάγουμε ένα αρχείο  file1 και ένα άλλο αρχείο linkTofile1 τότε αυτά τα
-δύο αρχεία έχουν ένα κοινο myz_node στο archive. 
-Για τους καταλόγους, προφανώς το μέλος του offset στο κομμάτι των μεταδεδομένων δεν
-χρησιμοποιείται κάπου. Αντίθετα κρατάμε ένα index που αφορά το index του πρώτου 
-dir_node αυτού του καταλογού στο dir_nodes array των μεταδεδομένων καθώς και το 
-πλήθος των dir_nodes που χρειάζεται για να αποθηκευτούν τα entries του.
+| Flag | Action |
+|------|--------|
+| `-c` | Create a new archive with the given files and directories |
+| `-a` | Append files and directories to an existing archive |
+| `-j` | With `-c` or `-a`: compress the files with gzip before storing them |
+| `-x` | Extract the given entries into the current directory, or all entries if none are given |
+| `-d` | Delete the given entries |
+| `-q` | Report whether each given entry is in the archive |
+| `-p` | Print the directory tree of the archive |
+| `-m` | Print the directory tree with the metadata of each entry |
+| `-t` | Print the internal layout of the archive (header and metadata), for debugging |
 
+For example:
 
-b) dir_nodes list/array
+```bash
+./bin/myz -c tests.myz tests
+./bin/myz -p tests.myz
+./bin/myz -q tests.myz tests/DirA
+./bin/myz -d tests.myz tests/DirB
+mkdir out && cd out && ../bin/myz -x ../tests.myz
+```
 
-Η λίστα αυτή, κρατάει όλη την λογική ιεραρχία των καταλόγων. Ουσιαστικά αποτελείται
-από σταθερού μεγέθους κόμβους, που αποθηκέυουν directory entries. Κάθε directory 
-entry έχει το όνομα του entry καθώς και έναν ακέραιο αριθμό που μας δίνει το index
-του myz_node του στην παραπάνω myz_nodes list. Προφανώς κάθε directory που εισάγεται
-στο αρχείο δεν έχει προκαθορισμένο βάθος. Για αυτό τον λόγο, κάθε directory 
-χρησιμοποιεί όσα dir_nodes απαιτούνται για να αποθηκεύσει όλα τα entries του. 
-Το μόνο που χρειάζεται για να βρεί τα entries του είναι το index του πρώτου dir_node 
-του καθώς και το πλήθος των dir_nodes που χρειάστηκαν για την αποθήκευση τους. 
-Μικρή εξαίρεση αποτελεί η "ρίζα" του archive. Η ρίζα στην ουσία είναι όλες οι 
-οντότητες που δίνονται από την χρηστή στο create/append. Αυτες, όμοια αποθηκεύονται 
-σε dir_nodes μαζί με το myz_node_index τους αλλά υπάρχει η διαφορά οτί αυτές οι 
-οντότητες δεν βρίσκονται ήδη σε κάποιον κατάλογο. Για αυτόν τον λόγο, το πρώτο 
-myz_node της λίστας θεωρείται η ρίζα του archive. Οσον αφορα τα dir_nodes του root, 
-αυτα βρίσκονται πάντα στο τέλος του dir_nodes array καθώς, όπως θα αναφέρω και με 
-λεπτομέρεια παρακάτω, αυτός είναι ο μόνος κατάλογος στον οποίο προσθέτουμε entries. 
-Μόνο για την ρίζα το dir_node_ind δεν μας χρειάζεται και αποθηκεύουμε εκεί την 
-τιμή -1, αφού ξέρουμε οτι οι κόμβοι της βρίσκονται στο τέλος.
+## Archive format
 
-**Σημείωση**: 
-Εχω προσθέσει το flag <-t>, το οποίο τυπώνει ένα "περίγραμμα" του archive που 
-δίνεται. Δουλέυει όπως και οι σημαίες <-p | -m> απλώς αντί να τυπώνει πληροφορίες
-για τα περιεχόμενα του archive, τυπώνει πληροφορίες για το ίδιο το archive 
-(header + metadata).
+```
+| header | file data | myz_nodes | dir_nodes |
+```
 
-## Λειτουργίες του προγράμματος και σχεδιαστικές επιλογές που επέλεξα
+- **Header.** A fixed-size struct with the archive size, the offset of the metadata and the number of nodes.
+- **File data.** The contents of all files, compressed or not, and the target paths of symbolic links.
+- **myz_nodes.** One per file, directory or symbolic link, similar to a Linux inode. It keeps the information returned by `lstat` and, for files, the offset of their data. Hard links that are added in the same operation share one myz_node, so their data is stored once.
+- **dir_nodes.** Fixed-size blocks of directory entries, each with a name and a myz_node index. A directory points to its first dir_node and to the number of dir_nodes it uses. The entries given on the command line form the root of the archive. The root's dir_nodes are kept at the end of the file, because the root is the only directory that grows on append.
 
-Παρακάτω παραθέτω μερικές δικές μου επιλογές σχετικά με τον τρόπο που 
-αποφάσισα να χειριστώ κάποια cases.
+The archive and the input files are accessed with `mmap`.
 
-1)  Αν δωθεί στο ίδιο insert/create το ίδιο path  πολλές φορές τότε επειδή
-    ξέρουμε οτι δεν υπάρχει περίπτωση να είναι διαφορετικό version το 
-    αποθηκεύουμε μόνο μία φορά στο archive. 
+## Implementation notes
 
-2)  Αν δωθεί στο ιδιο insert/create ένας κατάλογος και ενας υποκατάλογος του 
-    τότε ο υποκατάλογος αγνοείται για τον ίδιο λόγο που είπαμε παραπάνω. 
+**Append.** Before changing the archive, myz scans everything it is about to add and computes the number of data bytes, myz_nodes and dir_nodes it needs. With `-j`, files are also compressed at this stage, by running `gzip` in a child process. Then it grows the file once with `ftruncate`, moves the metadata once to make room for the new data, and writes the new entries. This way most errors are caught before the archive is modified, and the metadata is moved only once, no matter how many entries are added.
 
-3)  Για τις δύο παραπάνω περιπτώσεις, αν δοθεί σε διαφορετικό append ένα 
-    path που ήδη υπάρχει στο archive μας, επειδή δεν μπορούμε να γνωρίζουμε
-    αν είναι διαφορετικό version ή όχι, το αποθηκεύουμε ξανά χωρίς να κάνουμε 
-    overwrite/discard. Απλώς έχουμε δύο διαφορετικά versions (αυτό συμβαίνει 
-    και στο tar).
+**Delete.** Deleting a file leaves two holes in the archive: its data and its myz_node. Deleting a directory leaves holes for everything under it. myz collects all holes, sorts them by offset and closes them in a single pass: each segment between two holes moves left by the total size of the holes before it. So every byte is moved at most once.
 
-4)  Τα symbolic links δεν γίνονται dereference, αυτό σημαίνει πως ακόμα και αν το 
-    target file δεν έχει εισαχθει στο archive, αυτό δεν θα εισαχθεί και έτσι αν 
-    γίνει extract ειναι πιθανό απλά να έχουμε έναν dangling pointer.
+## Behavior and limitations
 
-5)  Τα hardlinks λαμβάνονται υπόψην μόνο όταν εισάγονται στο αρχείο στο ίδιο 
-    create/append. Δηλαδή, αν στο ίδιο append δώσουμε link1 link2 και αυτά τα δύο 
-    έχουν το ίδιο inode τότε αποθηκεύονται μόνο μία φορά εσωτερικά στο archive.
-    Ο λογος που δεν το χειρίζομαι και σε διαφορετικές λειτουργίες είναι οτι δεν 
-    μπορώ,  χρησιμοποιώντας μόνο το inode, να γνωρίζω αν το αρχείο έχει αλλάξει 
-    από την τελευταία φορά που εισήχθηκε ή ακομά και αν είναι εντελώς διαφορετικό 
-    αρχείο (αυτό συμβαίνει και στο tar).
+- **Duplicates and versioning.** Repeated paths or subdirectories given in the same operation are stored once. Appending a path that already exists adds a new version, as in `tar`. Extract restores all versions, adding a number to a name if it already exists in the current directory, and delete removes the oldest one.
+- **Links.** Symbolic links are stored as links and are not followed. Hard links are deduplicated only within a single create or append, and are extracted as separate files.
+- **Input constraints.** The archive itself (or a directory containing it) must not be part of the input. With `-j`, input filenames cannot end in `.gz`, because temporary compressed files are created alongside the originals.
+- **Safety.** The archive is modified in place without a backup, so an interrupted operation can leave it corrupted. Malformed or malicious archives are not detected.
 
-6)  Τα hard links δεν επαναδημιουργούνται. Γίνονται extract σαν ξεχωριστά αρχεία. 
+## Code
 
-7)  Στην διαγραφη, σε περιπτωση που ενα αρχείο/κατάλογος υπάρχει πολλές φορές στο 
-    archive, διαγράφεται μόνο η πρώτη του εισαγωγή με σειρά fifo και όχι όλες. 
-
-8)  Στην εξαγωγή, αν μία οντότητα σύστηματος αρχείου έχει πολλά versions στο archive 
-    τότε εξάγονται όλα τα versions του στo current working directory.
-
-9)  Αν για την εισαγωγή ενός αρχείου/καταλόγου δοθεί ένα path  για αυτή την οντότητα, 
-    αυτό το path αναδημιουργείται στο extract. 
-
-10) Στο compress θα πρεπει να δίνονται κατάλογοι/αρχεια που δεν περιέχουν ονόματα 
-    με κατάληξη ".gz".
-
-11) Στο create/insert δεν θα πρέπει να δίνεται έμμεσα/άμεσα ο κατάλογος στον οποίο 
-    βρίσκεται το archive, ωστώσο επιτρέπεται κανονικά η εισαγωγή καταλόγων/αρχείων
-    που δεν βρίσκονται αναγκαστικά κάτω απο το cwd.
-
-12) Σε κάθε insert/create θεωρώ τις οντότητες που δίνονται εντελώς ανεξάρτητες. 
-    Δηλαδή, αν έχουμε κάνει τα εξής:
-
-    <./bin/myz -c hello.myz tests>
-    <./bin/myz -a hello.myz tests/DirA>
-
-    και έπειτα κάνουμε 
-
-    <./bin/myz -x hello.myz tests>
-
-    Θα γίνει το extract του αρχικού καταλόγου που εισάγαμε στην αρχή και όχι 
-    του tests/DirA που εισάγαμε μετά.     
-
-    Αν όμως κάνουμε 
-
-    <./bin.myz -x tests/DirA>
-
-    και το DirA ανήκει στον αρχικό κατάλογο tests, τότε το tests/DirA θα γίνει 
-    extract δύο φορές, καθώς έχουμε δύο versions αυτού του καταλόγου.
-
-12) Δεν έχουν ληφθεί υπόψην θέματα ασφαλείας.
-
-13) Δεν σώζεται κάποιο backup του archive ώστε να μην καταστραφεί σε περίπτωση 
-    μη αναμενόμενης συμπεριφοράς. 
-
-## Κάποια σχόλια για την υλοποίηση
-
-Στο πρόγραμμα μου θα δείτε οτι μεταξύ των επιλογών read/write και mmap για 
-τον χειρισμό των αρχείων επέλεξα να χρησιμοποιήσω το mmap. Θεωρώ οτι βοηθάει
-πολύ καθώς χειριζόμαστε το αρχείο σαν ένα πίνακα, ενώ σύμφωνα και με την θεωρία,
-το mmap υλοποιείται με demand paging οπότε θεωρώ οτι δεν υστερεί κάπου σε 
-σχέση με το read/write. 
-
-insert/create
---------------
-
-Για την εισαγώγη, αυτό το οποίο κάνω, είναι συνοπτικά το εξής:
-
-Αρχικά, σκανάρω όλες τις οντότητες συστήματος αρχείου που δίνει ο χρήστης 
-για εισαγωγή στο archive. Σε αυτή την φάση, και πριν αρχίσω να τροποποιώ το 
-archive, υπολογίζω ακριβώς πόσα bytes δεδομένων, πόσα myz_nodes και πόσα 
-dir_nodes θα χρειαστώ για την εισαγωγή των οντοτήτων αυτών. Επίσης, σε αυτή 
-την φάση κάνω την συμπίεση των αρχείων οταν δίνεται το flag <-j>. Με αυτό τον 
-τρόπο, πολλά από τα πιθανά "λάθη" που μπορεί να προκύψουν θα βρεθούν πριν την 
-τροποποιήση του archive. Επειτα κάνω ftruncate ώστε να μεγαλώσω το μέγεθος του 
-αρχείου για να εισαχθούν οι νέες οντότητες και στη συνέχεια τις εισάγω. Οσον αφορά 
-τον χειρισμό των hard links, θα δείτε πως στην συμπίεση, ενώ την πρώτη φορά που 
-συναντάω κάθε αρχείο κατά την φάση του scanning το συμπιέζω κανονικά, αν ένα αρχείο 
-με το ίδιο inode (hardlink) ξανα συναντηθεί από τον file_scanner τότε αυτός 
-σβήνει το συμπιεσμένο αρχείο που έιχε δημιουργηθεί προηγούμενος (οταν το είδαμε 
-για πρώτη φορά). Ο λόγος για τον οποίο γίνεται αυτό είναι διότι τα entries των 
-καταλόγων που επιστρέφονται από την `readdir` δεν έχουν προκαθορισμένη σειρά. 
-Αρα, μπορεί κατά την εισαγωγή η πρώτη φορά που θα συναντήσουμε το αρχείο αυτό 
-να μην είναι το ίδιο σημείο από το οποίο το συναντήσαμε στο scanning και έτσι δεν 
-θα βρίσκουμε το συμπιέσμενο αρχείο που κανονικά θα είχε δημιουργηθεί εκεί. 
-Για αυτό τον λόγο δημιουργώ τον κανόνα πως αν δύο ή παραπάνω symbolic names
-με το ίδιο inode εισαχθούν στο ίδιο operation, ο scanner θα συμπιέσει το 
-αρχείο αυτό μόνο την πρώτη φορά που θα το συναντήσει προκειμένου να κάνει τις 
-κατάλληλες μετρήσεις, αλλά την δευτερη φορά θα το σβήσει και ολες τις επόμενες
-φορές που θα το συναντήσει απλά θα αυξάνει τον counter του. Ετσι λοιπόν 
-κατά την εισαγωγή εκείνος ο κατάλογος που θα το δει πρώτος θα είναι και αυτός 
-που θα συμπιέσει το αρχείο ξανά. Αυτό, δεν θεωρώ οτι είναι μη-αποδοτικό καθώς 
-η διαφορετική εναλλακτική που υπάρχει θα ήταν να χειριστώ τα hard links σαν
-κανονικά αρχεία και έτσι το ίδιο αρχείο θα συμπιέζεται όσες φορές το εισάγουμε
-και όχι μόνο 2. 
-
-**Σημαντικό**
-Το σημαντικό που πρέπει να τονιστεί εδώ είναι οτι μέσω αυτής 
-της φάσης ανίχνευσης (scanning), στο append, κάνουμε ΜΟΝΟ ΕΝΑ shift των 
-μεταδεδομένων για να εισαχθούν ΟΛΑ τα στοιχεία της λίστας, διαφορετικά για 
-κάθε στοιχείο θα έπρεπε να κάναμε πολλαπλά shift κάτι το οποίο κοστίζει πολύ 
-παραπάνω από το να συλλέξουμε πληροφορίες πριν την βασική λειτουργία. 
-
-delete 
-------
-
-Για το delete η λογική μοιάζει αρκετά με αυτή του insert με την διαφορά οτί 
-τώρα κάθε οντότητα της λίστας χειρίζεται μεμονωμένα. Αυτό όμως δεν παύει 
-να είναι αρκετά αποδοτικό καθώς:
-
-Για την διαγαραφή του αρχείου δημιουργούνται δύο τρύπες στο archive. Η πρώτη 
-προέρχεται από τα data_bytes του αρχείου που διαγράφεται και η δεύτερη από το
-myz_node του. Αυτές οι δύο τρύπες, καλύπτονται κάνοντας shift τα bytes του 
-archive που βρίσκονται μετά από αυτά, αριστερά κατα μία κατάλληλη ποσότητα. 
-
-Προσοχή όμως οτι εδώ και πάλι, δεν κάνω δύο διαφορετικά shifts! Ουσιαστικα 
-και έδω κάνουμε μόνο ένα shift. Για να εξηγήσω τον λόγο δίνω ένα παράδειγμα:
-
-archive&nbsp;:&nbsp;|...|hole1|...|hole2|...|  <br />
-byte.&nbsp;&nbsp;&nbsp;:&nbsp;0...x.....y...z.....q...r
-
-όπου length(hole1) = file_size και length(hole2) = sizeof(struct myz_node)
-
-Για να καλύψω τις δύο παραπάνω τρύπες, κάνω shift τα bytes 
-στο διάστημα [y,z] κατά length(hole1) bytes αριστερά 
-και τα bytes 
-στο διάστημα [q,r] κατά length(hole2) + length(hole1) bytes αριστερά. 
-
-Παρατηρούμε λοιπόν πως στην πραγματικότητα κάνουμε μόνο ΕΝΑ shift, καθώς κάθε 
-byte που αλλάζει θέση, δεν ξαναλλάζει.
-
-Για την διαγραφή ενός καταλόγου, η λόγική είναι σχεδόν ίδια, αλλά εδώ χρειάζεται 
-να συλλέξουμε και πάλι κάποιες πληροφορίες (όπως στην εισαγωγή). 
-Συνοπτικά αυτό το οποίο κάνουμε, είναι να βρούμε όλες τις τρύπες που θα δημιουργηθούν 
-στο archive από την διαγραφή αυτού του καταλόγου και όλων των εμφωλιασμένων οντοτήτων
-του. Στην συνέχεια έχοντας όλες αυτές τις τρύπες σε ένα vector μπορούμε και πάλι 
-να κάνουμε shift συγκεκριμένα διαστήματα από bytes του archive αριστερά κατα μία 
-συγκεκριμένη ποσότητα κάθε φορά. Ουσιαστικά η παραπάνω διαδικάσια που ανέφερα στο 
-παράδειγμα ανάγεται και στην περίπτωση διαγραφής ενός καταλόγου με την μόνη διαφορά 
-οτι το πλήθος των τρυπών δεν είναι προκαθορισμένο αλλά αόριστο και οτι χρειάζεται να 
-ταξίνομησουμε τις τρύπες που δημιουργούνται στο archive ως προς το offset τους. 
-
-Παρατηρούμε λοιπόν πως και για την διαγραφή ενός καταλόγου κάνουμε μόνο ΕΝΑ shift, 
-καθώς και έδω κάθε byte που αλλάζει θέση, δεν πρόκειται να ξανά αλλάξει.
-
-## Εκτέλεση του προγράμματος
-
-Για την εκτέλεση του προγράμματος εκτελέστε στο tty:`make`. <br />
-Για την διαγαραφή των object files και του executable 
-εκτελέστε στο tty: `make clean`
-
-Βελτιώσεις:
------------
-
-1) Να επιτρέπεται να εισαχθεί και το cwd χωρίς όμως το .myz που χρησιμοποιείται. 
-
-2) Να κρατιέται backup του archive πριν πειραχθεί.
-
-to do:
-------
-
-1) Πιο σωστό readme 
-
-2) Πιο σωστό makefile
-
-3) Ελεγχο σε ολα
+- `src/main.c`: argument parsing
+- `src/myz.c`: the operations (create, append, extract, delete, query, print)
+- `src/myz_dirs.c`: scanning, adding and deleting directories
+- `src/myz_files.c`: file data, compression and shifting bytes inside the archive
+- `src/adt_vector.c`: a small generic vector
+- `include/myz_types.h`: the structs stored in the archive
